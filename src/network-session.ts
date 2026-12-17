@@ -8,7 +8,7 @@ import { NetworkView } from "./network-view"
 import { codexPolicy } from "./rules"
 import { SendLimit } from "@jigjoy/mozaik-network/send-limit"
 
-type Membership = { peer: Peer; networkId: string }
+type Membership = { peer: Peer; networkId: string; network: SavedNetwork }
 
 /**
  * A link that came through a chat or a document can arrive with its underscore escaped
@@ -19,6 +19,7 @@ const asWritten = (link: string): string => link.replace(/[\\\s]/g, "")
 /** This Codex session in a network: it is a peer of its own, there for as long as the session runs. */
 export class NetworkSession {
 	private membership: Membership | undefined
+	private entered = false
 
 	constructor(
 		private readonly settings: NetworkSettings,
@@ -30,6 +31,11 @@ export class NetworkSession {
 
 	getMembership(): Membership | undefined {
 		return this.membership
+	}
+
+	/** Whether this server was in a network at any time. From then on its place there is comeBack's and the model's to change. */
+	hasEntered(): boolean {
+		return this.entered
 	}
 
 	/** Makes a network, joins it, and returns the link that lets others in. */
@@ -77,6 +83,12 @@ export class NetworkSession {
 		if (forget) this.settings.forget()
 	}
 
+	/** Back into the network this session was in before its server was stopped; the saved network stays as it is. */
+	async rejoin(network: SavedNetwork): Promise<void> {
+		await this.depart()
+		await this.enter(network, false)
+	}
+
 	/**
 	 * The network no longer knows this session's peer (peers are kept for a while, not for good):
 	 * the session comes back as a new peer through the saved invite. False when that invite no
@@ -119,7 +131,7 @@ export class NetworkSession {
 	}
 
 	/** The invite makes a new peer for this session, and the network is saved for the sessions to come. */
-	private async enter(network: SavedNetwork): Promise<void> {
+	private async enter(network: SavedNetwork, save = true): Promise<void> {
 		const client = new NetworkClient({ origin: network.origin })
 		const peer = await client.createPeer({
 			name: this.peerName,
@@ -132,8 +144,9 @@ export class NetworkSession {
 
 		await join(peer, peer.invitedTo, client)
 
-		this.membership = { peer, networkId: peer.invitedTo }
-		this.settings.save(network)
+		this.membership = { peer, networkId: peer.invitedTo, network }
+		this.entered = true
+		if (save) this.settings.save(network)
 	}
 
 	private async depart(): Promise<void> {

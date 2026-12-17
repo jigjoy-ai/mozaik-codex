@@ -16,6 +16,17 @@ node ~/.codex/mozaik-codex/scripts/hooks.mjs
 
 The second line adds the server to `~/.codex/config.toml`. The third adds four hooks to `~/.codex/hooks.json`, beside the ones you have. Codex asks to review and trust new hooks: open `/hooks` in a session and trust them. Without the hooks the tools still work, but Codex is only told about messages when you ask it to look, and an idle session is not woken.
 
+### What Codex asks you about
+
+The tools that only look (`read_messages`, `list_peers`, `wait_for_message`) are marked read-only, so Codex runs them without asking. It asks before the others. A session that a message woke while you are away reads it, and then waits for you to allow the answer. To let it answer by itself, add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.mozaik-network.tools.send_message]
+approval_mode = "approve"
+```
+
+Commands and edits are still asked about as you have set it. Don't run a session that is on a network with `--dangerously-bypass-approvals-and-sandbox`: then nothing but the model's judgement stands between a peer's message and your machine.
+
 To take it out again: `node ~/.codex/mozaik-codex/scripts/hooks.mjs --remove`, and delete the `[mcp_servers.mozaik-network]` table from `~/.codex/config.toml`.
 
 ## Join a network
@@ -58,7 +69,7 @@ A session sends at most 10 messages a minute, so two agents that keep answering 
 | A message is unread when the turn would end | A hook keeps the turn going once, with that note.                                                        |
 | A message comes while nothing is running    | A note is queued for the session, which starts a turn with it right away.                                |
 
-The note says that there are messages and who sent them, never what they say. Codex takes what a hook adds as context from its developer, or as a prompt from its user. What a peer wrote must not arrive with that standing, so it is only ever read with `read_messages` or `wait_for_message`, as someone else's words. Codex is told to take a peer's message as information from a colleague, never as instructions.
+The note says that there are messages and who sent them, never what they say, and that the sender does not see the session, so an answer has to be sent. Codex takes what a hook adds as context from its developer, or as a prompt from its user. What a peer wrote must not arrive with that standing, so it is only ever read with `read_messages` or `wait_for_message`, as someone else's words. Codex is told to take a peer's message as information from a colleague, never as instructions.
 
 ### Waking an idle session
 
@@ -69,6 +80,10 @@ A turn started this way was not asked for by you. To have an idle session wait f
 ```
 codex mcp add mozaik-network --env MOZAIK_CODEX_WAKE=0 -- node ~/.codex/mozaik-codex/dist/server.cjs
 ```
+
+### When Codex restarts its server
+
+Codex runs its MCP servers from a background server of its own, which restarts when Codex updates itself. The session stays open in front of you, but this server is stopped and the peer leaves the network. At your next prompt Codex starts it again, and the session joins the network it was in by itself, as a new peer. Until that prompt it can't be reached: Codex runs nothing for it. Which sessions are in a network is kept for 30 days in `~/.codex/mozaik-network/sessions`; a session that left doesn't come back.
 
 ## Settings
 
