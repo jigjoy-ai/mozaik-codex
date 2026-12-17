@@ -6,6 +6,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { HOSTED_NETWORK } from "@jigjoy/mozaik-network/invite-link"
 import { SendLimit } from "@jigjoy/mozaik-network/send-limit"
 import { Inbox } from "./inbox"
+import { JoinedSessions } from "./joined-sessions"
 import { NetworkSession } from "./network-session"
 import { NetworkSettings } from "./network-settings"
 import { NetworkView } from "./network-view"
@@ -34,13 +35,14 @@ async function main() {
 	}
 
 	const mcp = new Server(
-		{ name: "mozaik-network", version: "0.3.0" },
+		{ name: "mozaik-network", version: "0.4.0" },
 		{ capabilities: { tools: {} }, instructions: INSTRUCTIONS },
 	)
 
 	const settings = new NetworkSettings()
 	const view = new NetworkView()
 	const inbox = new Inbox()
+	const joinedSessions = new JoinedSessions()
 	const origin = process.env.NETWORK_ORIGIN || HOSTED_NETWORK
 	const session = new NetworkSession(settings, view, new SendLimit(), sessionName(), origin)
 	// An idle session is woken with `codex queue`, so a peer is answered without the user typing; `0` turns it off.
@@ -49,7 +51,20 @@ async function main() {
 		inbox,
 		view,
 		() => settings.read(),
-		() => session.getMembership() !== undefined,
+		{
+			joined: () => session.getMembership() !== undefined,
+			remember: (sessionId) => {
+				const network = session.getMembership()?.network
+				if (network) joinedSessions.remember(sessionId, network)
+			},
+			comeBack: async (sessionId) => {
+				const network = session.hasEntered() ? undefined : joinedSessions.networkOf(sessionId)
+				if (!network) return false
+				await session.rejoin(network)
+				return true
+			},
+			forget: (sessionId) => joinedSessions.forget(sessionId),
+		},
 		wake,
 	)
 	const tools = networkTools(session, view, inbox, events)
@@ -57,7 +72,12 @@ async function main() {
 	registerCommands(view, inbox, () => session.comeBack())
 
 	mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
-		tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+		tools: tools.map(({ name, description, inputSchema, readOnly }) => ({
+			name,
+			description,
+			inputSchema,
+			...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
+		})),
 	}))
 
 	mcp.setRequestHandler(CallToolRequestSchema, async (request) => {

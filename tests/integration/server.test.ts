@@ -226,6 +226,52 @@ describe("Codex on a Mozaik network", () => {
 		expect(heard.text).toMatch(/marko@web \([\w-]+\): still here\?$/)
 	})
 
+	test("when Codex starts the server anew under an open session, the session is back in its network by itself", async () => {
+		const { ana, link } = await pair()
+		const dir = stateDir()
+		const before = await session("cara@ops", dir)
+		await before.call("join_network", { invite: link })
+		await before.hook("PostToolUse")
+		// Another session of this machine saves another network meanwhile: this one must not end up there.
+		const other = await session("dule@ops", dir)
+		await other.call("create_network", { name: "other" })
+		await clients[clients.length - 2].close()
+		await until(async () => !(await ana.call("list_peers")).text.includes("cara@ops"))
+
+		const after = await session("cara@ops", dir)
+		expect(await after.hook("SessionStart")).toBe("")
+		expect((await after.call("list_peers")).text).toMatch(/ana@api[^]*cara@ops/)
+		expect(await after.hook("UserPromptSubmit")).toMatch(/joined again by itself/)
+		// Only that session: another one is told of the saved network, and asked.
+		const fresh = await session("eva@ops", dir)
+		expect(await fresh.hook("SessionStart", { session_id: "thread-2" })).toContain("Call join_network")
+	})
+
+	test("a session that left stays out when its server is started again", async () => {
+		const { link } = await pair()
+		const dir = stateDir()
+		const before = await session("cara@ops", dir)
+		await before.call("join_network", { invite: link })
+		await before.hook("PostToolUse")
+		await before.call("leave_network")
+		await before.hook("Stop")
+		await clients[clients.length - 1].close()
+
+		const after = await session("cara@ops", dir)
+		await after.hook("UserPromptSubmit")
+		expect((await after.call("list_peers")).text).toBe("Not in a network.")
+	})
+
+	test("the tools that only look are marked so, and those that act are not", async () => {
+		await session("ana@api", stateDir())
+		const { tools } = await clients[clients.length - 1].listTools()
+		expect(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name)).toEqual([
+			"list_peers",
+			"read_messages",
+			"wait_for_message",
+		])
+	})
+
 	test("joining from inside a network leaves it first: the same one again, or another", async () => {
 		const { ana, marko } = await pair()
 		const cara = await session("cara@ops", stateDir())

@@ -7,17 +7,16 @@ import { InviteLink } from "@jigjoy/mozaik-network/invite-link"
 export type SavedNetwork = InviteLink & { name?: string }
 
 /** Beside Codex's own settings (CODEX_HOME, ~/.codex by default), in a folder of its own. */
-function defaultFile(): string {
-	const stateDir =
+export function stateDir(): string {
+	return (
 		process.env.MOZAIK_NETWORK_STATE_DIR ??
 		join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "mozaik-network")
-
-	return join(stateDir, "network.json")
+	)
 }
 
 /** Keeps the network between sessions, so a new session joins without being given the invite again. */
 export class NetworkSettings {
-	constructor(private readonly file: string = defaultFile()) {}
+	constructor(private readonly file: string = join(stateDir(), "network.json")) {}
 
 	read(): SavedNetwork | undefined {
 		try {
